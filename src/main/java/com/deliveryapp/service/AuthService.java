@@ -30,24 +30,54 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        // Validate email
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new RuntimeException("Email already registered");
         }
 
+        // Validate phone number
         if (request.getPhoneNumber() != null &&
                 userRepository.existsByPhoneNumber(request.getPhoneNumber())) {
             throw new RuntimeException("Phone number already registered");
         }
 
+        // Determine role (default to USER if not specified)
+        User.Role userRole = User.Role.USER;
+        if (request.getRole() != null) {
+            try {
+                userRole = User.Role.valueOf(request.getRole().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new RuntimeException("Invalid role. Must be USER or SELLER");
+            }
+        }
+
+        // Validate seller-specific fields
+        if (userRole == User.Role.SELLER) {
+            if (request.getBusinessName() == null || request.getBusinessName().trim().isEmpty()) {
+                throw new RuntimeException("Business name is required for sellers");
+            }
+            if (request.getBusinessAddress() == null || request.getBusinessAddress().trim().isEmpty()) {
+                throw new RuntimeException("Business address is required for sellers");
+            }
+        }
+
+        // Create user
         User user = new User();
         user.setFullName(request.getFullName());
         user.setEmail(request.getEmail());
         user.setPhoneNumber(request.getPhoneNumber());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(User.Role.USER);
+        user.setRole(userRole);
+
+        // Set seller-specific fields
+        if (userRole == User.Role.SELLER) {
+            user.setBusinessName(request.getBusinessName());
+            user.setBusinessAddress(request.getBusinessAddress());
+        }
 
         user = userRepository.save(user);
 
+        // Generate tokens
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String accessToken = jwtService.generateToken(userDetails);
         String refreshToken = jwtService.generateRefreshToken(userDetails);
@@ -63,6 +93,7 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
+        // Authenticate user
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         request.getEmail(),
@@ -70,9 +101,11 @@ public class AuthService {
                 )
         );
 
+        // Get user
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        // Generate tokens
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String accessToken = jwtService.generateToken(userDetails);
         String refreshToken = jwtService.generateRefreshToken(userDetails);
@@ -100,27 +133,31 @@ public class AuthService {
 
         otpRepository.save(otp);
 
-        // TODO: Integrate SMS service here
-        System.out.println("OTP for " + phoneNumber + ": " + otpCode);
+        // TODO: Integrate SMS service here (Twilio, AWS SNS, etc.)
+        System.out.println("📱 OTP for " + phoneNumber + ": " + otpCode);
 
         return new OtpResponse("OTP sent successfully", true);
     }
 
     @Transactional
     public AuthResponse verifyPhoneOtp(OtpVerifyRequest request) {
+        // Find valid OTP
         Otp otp = otpRepository.findTopByIdentifierAndTypeAndIsUsedFalseAndExpiresAtAfterOrderByCreatedAtDesc(
                 request.getIdentifier(),
                 Otp.OtpType.PHONE_LOGIN,
                 LocalDateTime.now()
         ).orElseThrow(() -> new RuntimeException("Invalid or expired OTP"));
 
+        // Verify OTP code
         if (!otp.getOtpCode().equals(request.getOtpCode())) {
             throw new RuntimeException("Invalid OTP");
         }
 
+        // Mark OTP as used
         otp.setIsUsed(true);
         otpRepository.save(otp);
 
+        // Find or create user
         User user = userRepository.findByPhoneNumber(request.getIdentifier())
                 .orElseGet(() -> {
                     User newUser = new User();
@@ -129,12 +166,14 @@ public class AuthService {
                     newUser.setFullName("User " + request.getIdentifier());
                     newUser.setPassword(passwordEncoder.encode("PHONE_USER_" + System.currentTimeMillis()));
                     newUser.setIsPhoneVerified(true);
+                    newUser.setRole(User.Role.USER); // Phone login creates USER accounts only
                     return userRepository.save(newUser);
                 });
 
         user.setIsPhoneVerified(true);
         userRepository.save(user);
 
+        // Generate tokens
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String accessToken = jwtService.generateToken(userDetails);
         String refreshToken = jwtService.generateRefreshToken(userDetails);
@@ -165,30 +204,34 @@ public class AuthService {
 
         otpRepository.save(otp);
 
-        // TODO: Integrate email service here
-        System.out.println("Password reset OTP for " + email + ": " + otpCode);
+        // TODO: Integrate email service here (SendGrid, AWS SES, etc.)
+        System.out.println("📧 Password reset OTP for " + email + ": " + otpCode);
 
         return new OtpResponse("OTP sent to your email", true);
     }
 
     @Transactional
     public MessageResponse resetPassword(PasswordResetRequest request) {
+        // Find valid OTP
         Otp otp = otpRepository.findTopByIdentifierAndTypeAndIsUsedFalseAndExpiresAtAfterOrderByCreatedAtDesc(
                 request.getEmail(),
                 Otp.OtpType.PASSWORD_RESET,
                 LocalDateTime.now()
         ).orElseThrow(() -> new RuntimeException("Invalid or expired OTP"));
 
+        // Verify OTP
         if (!otp.getOtpCode().equals(request.getOtpCode())) {
             throw new RuntimeException("Invalid OTP");
         }
 
+        // Update password
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
 
+        // Mark OTP as used
         otp.setIsUsed(true);
         otpRepository.save(otp);
 
@@ -232,6 +275,9 @@ public class AuthService {
                 .role(user.getRole().name())
                 .isEmailVerified(user.getIsEmailVerified())
                 .isPhoneVerified(user.getIsPhoneVerified())
+                .businessName(user.getBusinessName())
+                .businessAddress(user.getBusinessAddress())
                 .build();
     }
 }
+

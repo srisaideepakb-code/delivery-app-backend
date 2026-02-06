@@ -45,6 +45,12 @@ public class User {
     @Column(nullable = false)
     private Role role = Role.USER;
 
+    // SELLER-SPECIFIC FIELDS
+    private String businessName;
+
+    @Column(length = 500)
+    private String businessAddress;
+
     private String refreshToken;
 
     @CreationTimestamp
@@ -55,6 +61,8 @@ public class User {
     private LocalDateTime updatedAt;
 
     public enum Role {
-        USER, ADMIN, VENDOR
+        USER,       // Regular customer
+        SELLER,     // Shop owner/seller
+        ADMIN       // Platform admin
     }
 }

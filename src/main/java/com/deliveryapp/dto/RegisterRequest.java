@@ -26,4 +26,11 @@ public class RegisterRequest {
     @NotBlank(message = "Password is required")
     @Size(min = 6, message = "Password must be at least 6 characters")
     private String password;
+
+    // Role: "USER" or "SELLER"
+    private String role;
+
+    // SELLER-SPECIFIC FIELDS (required only if role = SELLER)
+    private String businessName;
+    private String businessAddress;
 }

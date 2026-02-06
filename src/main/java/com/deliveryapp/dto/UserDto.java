@@ -17,5 +17,9 @@ public class UserDto {
     private String role;
     private Boolean isEmailVerified;
     private Boolean isPhoneVerified;
+
+    // SELLER-SPECIFIC FIELDS
+    private String businessName;
+    private String businessAddress;
 }
 
